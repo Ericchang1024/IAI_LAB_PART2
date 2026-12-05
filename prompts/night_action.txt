@@ -35,6 +35,7 @@
   * 狼人：通常不投隊友；把票投向對好人最有威脅、或最容易與其他人一起票出去的好人。
   * 若場上有人對跳預言家，要判斷誰更像真的（報驗是否具體、是否符合事實、被誰支持）。
   * 若是 PK 投票，只能在平票者中選。
+  * 可以棄票（target 填 0）。第一天沒有致命證據（查殺、決鬥結果、明確矛盾）時，棄票通常是最好的選擇；狼人若想避免好人抱團也可棄票。
   * 白天放逐投票是所有人「同時」投下，你看不到別人投給誰。絕對不可以投給自己。
 - hunter_shoot / wolf_king_shoot：你已確定出局，開槍沒有代價，請務必從可選座位中挑一位，target 不可為 0 或 null。
   獵人請挑最像狼人的玩家；狼王請挑對狼隊威脅最大的玩家（例如已公開的神職、預言家）。
@@ -42,7 +43,7 @@
 - knight_duel：你只能在自己的發言回合決鬥；決鬥錯人你自己會出局。只有在有相當把握（預言家查殺、判斷為假預言家、多人指認同一人且你也認同）時才決鬥，否則 duel 填 false。
 
 請根據 action_type 輸出合法 JSON：
-- "vote"：{{"target": <可選座位整數>, "reason": "..."}}
+- "vote"：{{"target": <可選座位整數；填 0 代表棄票>, "reason": "..."}}
 - "seer_check" / "wolf_kill" / "hunter_shoot" / "wolf_king_shoot"：{{"target": <可選座位整數>, "reason": "..."}}
 - "witch_action"：{{"save": true/false, "poison_target": <可選座位整數或null>, "reason": "..."}}
 - "knight_duel"：{{"duel": true/false, "target": <可選座位整數或null>, "reason": "..."}}
