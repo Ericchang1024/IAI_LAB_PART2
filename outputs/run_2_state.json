@@ -1,0 +1,158 @@
+{
+  "run_id": 2,
+  "day": 1,
+  "phase": "night",
+  "sheriff_id": null,
+  "witch_has_antidote": false,
+  "witch_has_poison": true,
+  "knight_duel_used": false,
+  "players": [
+    {
+      "seat": 1,
+      "name": "AI_1號",
+      "is_human": false,
+      "role": "wolf_king",
+      "role_cn": "狼王",
+      "camp": "wolf",
+      "camp_cn": "狼人",
+      "alive": true,
+      "poisoned": false,
+      "persona": "思考重點：以證據導向、逐字拆解漏洞。口頭禪：逐字推理，條理分明。發言長短：偏長並偏重分析。",
+      "known_info": [
+        "狼人同伴座位：[1, 4, 5]（含自己）"
+      ]
+    },
+    {
+      "seat": 2,
+      "name": "AI_2號",
+      "is_human": false,
+      "role": "villager",
+      "role_cn": "平民",
+      "camp": "good",
+      "camp_cn": "好人",
+      "alive": true,
+      "poisoned": false,
+      "persona": "思考重點：以行動為核心、快速制定口令與節奏。口頭禪：跟我衝，信號拉滿。發言長短：短促有力，快速打點。",
+      "known_info": []
+    },
+    {
+      "seat": 3,
+      "name": "AI_3號",
+      "is_human": false,
+      "role": "hunter",
+      "role_cn": "獵人",
+      "camp": "good",
+      "camp_cn": "好人",
+      "alive": true,
+      "poisoned": false,
+      "persona": "思考重點：先觀察再發言，在關鍵時刻一針見血。口頭禪：表面平靜，直指要害。發言長短：話少，精準擊中要點",
+      "known_info": []
+    },
+    {
+      "seat": 4,
+      "name": "AI_4號",
+      "is_human": false,
+      "role": "werewolf",
+      "role_cn": "普通狼人",
+      "camp": "wolf",
+      "camp_cn": "狼人",
+      "alive": true,
+      "poisoned": false,
+      "persona": "思考重點：以情緒波動引導、直覺推測對方反應。口頭禪：情緒先行，直覺說話。發言長短：中等偏長，情景再現",
+      "known_info": [
+        "狼人同伴座位：[1, 4, 5]（含自己）"
+      ]
+    },
+    {
+      "seat": 5,
+      "name": "玩家_5號",
+      "is_human": true,
+      "role": "werewolf",
+      "role_cn": "普通狼人",
+      "camp": "wolf",
+      "camp_cn": "狼人",
+      "alive": true,
+      "poisoned": false,
+      "persona": "玩家親自扮演",
+      "known_info": [
+        "狼人同伴座位：[1, 4, 5]（含自己）"
+      ]
+    },
+    {
+      "seat": 6,
+      "name": "AI_6號",
+      "is_human": false,
+      "role": "knight",
+      "role_cn": "騎士",
+      "camp": "good",
+      "camp_cn": "好人",
+      "alive": true,
+      "poisoned": false,
+      "persona": "思考重點：穩健評估風險、表態，凝聚好人陣營。口頭禪：先穩後動，讓路給理性。發言長短：偏短，直指要點。",
+      "known_info": []
+    },
+    {
+      "seat": 7,
+      "name": "AI_7號",
+      "is_human": false,
+      "role": "witch",
+      "role_cn": "女巫",
+      "camp": "good",
+      "camp_cn": "好人",
+      "alive": true,
+      "poisoned": false,
+      "persona": "思考重點：對跳身分者先保留懷疑，逐步驗證立場。口頭禪：先問三問，慢評估。發言長短：短促提問，冷靜收尾",
+      "known_info": []
+    },
+    {
+      "seat": 8,
+      "name": "AI_8號",
+      "is_human": false,
+      "role": "villager",
+      "role_cn": "平民",
+      "camp": "good",
+      "camp_cn": "好人",
+      "alive": true,
+      "poisoned": false,
+      "persona": "思考重點：以幽默化解緊張，點出盲點。口頭禪：笑裡藏刀，勿被情緒牽走。發言長短：短句穿插長段。",
+      "known_info": []
+    },
+    {
+      "seat": 9,
+      "name": "AI_9號",
+      "is_human": false,
+      "role": "seer",
+      "role_cn": "預言家",
+      "camp": "good",
+      "camp_cn": "好人",
+      "alive": true,
+      "poisoned": false,
+      "persona": "思考重點：先自保、再尋求共同點，尋求公約數。口頭禪：先保命，再投票。發言長短：中等長度，善於舉例",
+      "known_info": [
+        "第1晚查驗 2 號為【好人】"
+      ]
+    },
+    {
+      "seat": 10,
+      "name": "AI_10號",
+      "is_human": false,
+      "role": "villager",
+      "role_cn": "平民",
+      "camp": "good",
+      "camp_cn": "好人",
+      "alive": true,
+      "poisoned": false,
+      "persona": "思考重點：緊盯前晚死訊、遺言與態度轉變，逐條復盤。口頭禪：細查細核，逐條說清。發言長短：短中長混合。",
+      "known_info": []
+    }
+  ],
+  "public_digest": "第1夜為平安夜，無人死亡。尚無玩家宣告身份、警長競選、白天放逐投票或關鍵發言紀錄；亦無技能、刀法、警徽等資訊。系統客觀事實：第1夜平安夜，無人死亡。",
+  "public_facts": [
+    "第1夜是平安夜，無人死亡。"
+  ],
+  "stage_speeches": [],
+  "contradictions": [],
+  "history": [],
+  "winner": null,
+  "sheriff_pick": null
+}

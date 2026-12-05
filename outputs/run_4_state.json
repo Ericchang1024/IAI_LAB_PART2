@@ -1,0 +1,172 @@
+{
+  "run_id": 4,
+  "day": 1,
+  "phase": "night",
+  "sheriff_id": null,
+  "witch_has_antidote": false,
+  "witch_has_poison": true,
+  "knight_duel_used": false,
+  "players": [
+    {
+      "seat": 1,
+      "name": "AI_1號",
+      "is_human": false,
+      "role": "villager",
+      "role_cn": "平民",
+      "camp": "good",
+      "camp_cn": "好人",
+      "alive": true,
+      "poisoned": false,
+      "persona": "思考重點：逐字拆解證據與票型走向，冷靜推理。口頭禪：字字推敲。發言長短：條理清楚、例證適中。",
+      "known_info": [],
+      "vote_lean": null
+    },
+    {
+      "seat": 2,
+      "name": "AI_2號",
+      "is_human": false,
+      "role": "hunter",
+      "role_cn": "獵人",
+      "camp": "good",
+      "camp_cn": "好人",
+      "alive": true,
+      "poisoned": false,
+      "persona": "思考重點：以行動節奏逼出漏洞，帶動氣氛。口頭禪：就衝到底！發言長短：短句為主，適量催促。",
+      "known_info": [],
+      "vote_lean": null
+    },
+    {
+      "seat": 3,
+      "name": "AI_3號",
+      "is_human": false,
+      "role": "seer",
+      "role_cn": "預言家",
+      "camp": "good",
+      "camp_cn": "好人",
+      "alive": true,
+      "poisoned": false,
+      "persona": "思考重點：低調觀察、只在關鍵時刻發聲。口頭禪：靜觀其變。發言長短：話少但一針見血。",
+      "known_info": [
+        "第1晚查驗 7 號為【好人】"
+      ],
+      "vote_lean": null,
+      "checked": [
+        7
+      ]
+    },
+    {
+      "seat": 4,
+      "name": "AI_4號",
+      "is_human": false,
+      "role": "werewolf",
+      "role_cn": "普通狼人",
+      "camp": "wolf",
+      "camp_cn": "狼人",
+      "alive": true,
+      "poisoned": false,
+      "persona": "思考重點：以情緒與直覺試探反應，渲染情境。口頭禪：看我這波就懂。發言長短：中長段落，情緒鋪陳豐富。",
+      "known_info": [
+        "狼人陣營成員（含自己）：4號（普通狼人）、8號（狼王）、10號（普通狼人）"
+      ],
+      "vote_lean": null
+    },
+    {
+      "seat": 5,
+      "name": "AI_5號",
+      "is_human": false,
+      "role": "villager",
+      "role_cn": "平民",
+      "camp": "good",
+      "camp_cn": "好人",
+      "alive": true,
+      "poisoned": false,
+      "persona": "思考重點：穩健歸屬與團隊凝聚，先確保路線。口頭禪：穩住，跟我走。發言長短：中等長度，重點清晰。",
+      "known_info": [],
+      "vote_lean": null
+    },
+    {
+      "seat": 6,
+      "name": "AI_6號",
+      "is_human": false,
+      "role": "knight",
+      "role_cn": "騎士",
+      "camp": "good",
+      "camp_cn": "好人",
+      "alive": true,
+      "poisoned": false,
+      "persona": "思考重點：對跳身分者保持三分懷疑，逐步驗證。口頭禪：先留三分疑慮。發言長短：適中長度，善用追問。",
+      "known_info": [],
+      "vote_lean": null
+    },
+    {
+      "seat": 7,
+      "name": "AI_7號",
+      "is_human": false,
+      "role": "villager",
+      "role_cn": "平民",
+      "camp": "good",
+      "camp_cn": "好人",
+      "alive": true,
+      "poisoned": false,
+      "persona": "思考重點：用幽默點出盲點，化解緊張情緒。口頭禪：笑話先登場，真相後到。發言長短：短句與轉折穿插。",
+      "known_info": [],
+      "vote_lean": null
+    },
+    {
+      "seat": 8,
+      "name": "玩家_8號",
+      "is_human": true,
+      "role": "wolf_king",
+      "role_cn": "狼王",
+      "camp": "wolf",
+      "camp_cn": "狼人",
+      "alive": true,
+      "poisoned": false,
+      "persona": "玩家親自扮演",
+      "known_info": [
+        "狼人陣營成員（含自己）：4號（普通狼人）、8號（狼王）、10號（普通狼人）"
+      ],
+      "vote_lean": null
+    },
+    {
+      "seat": 9,
+      "name": "AI_9號",
+      "is_human": false,
+      "role": "witch",
+      "role_cn": "女巫",
+      "camp": "good",
+      "camp_cn": "好人",
+      "alive": true,
+      "poisoned": false,
+      "persona": "思考重點：細節控，復盤死訊與態度轉變，尋找關鍵。口頭禪：讓我翻前情。發言長短：偏長但條理分明。",
+      "known_info": [],
+      "vote_lean": null
+    },
+    {
+      "seat": 10,
+      "name": "AI_10號",
+      "is_human": false,
+      "role": "werewolf",
+      "role_cn": "普通狼人",
+      "camp": "wolf",
+      "camp_cn": "狼人",
+      "alive": true,
+      "poisoned": false,
+      "persona": "思考重點：務實生存，先保自保再尋最大公約數。口頭禪：先穩住再說。發言長短：實用短句，必要時再長說明。",
+      "known_info": [
+        "狼人陣營成員（含自己）：4號（普通狼人）、8號（狼王）、10號（普通狼人）"
+      ],
+      "vote_lean": null
+    }
+  ],
+  "public_digest": "第1夜為平安夜，無人死亡。尚無玩家身份宣告、亦無警徽或技能使用；未產生白天投票與放逐票數，警長競選相關票數亦未成立。後續將關注身份宣告、投票動態與生死變化。",
+  "public_facts": [
+    "第1夜是平安夜，無人死亡。"
+  ],
+  "stage_speeches": [],
+  "contradictions": [],
+  "history": [],
+  "winner": null,
+  "sheriff_pick": null,
+  "sheriff_pick_by": null
+}
