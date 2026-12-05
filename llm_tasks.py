@@ -148,7 +148,7 @@ def assign_ai_personas(
 _MODE_GUIDE = {
     "白天發言": "40～90 字。針對『已經發言的某個人的發言、已發生的票型或死訊』提出一個新觀點，並說出今天傾向投誰；資訊不足時可以坦白說先聽後面、暫不投。",
     "遺言": "40～100 字。要有資訊量：神職可公開身份並交代你掌握的所有資訊（驗人結果、用藥、開槍理由）；好人說出你最懷疑的人與理由，不要只複述票數。你已出局、沒有投票權，不要說自己要投誰或棄票，可以建議活著的人今天投誰。",
-    "PK發言": "30～70 字。你剛被平票，需要為自己拉票：說明你的立場與理由，並指出另一位平票者哪裡可疑。",
+    "PK發言": "30～70 字。你被平票進入 PK，PK 時你沒有投票權，不要說自己要投誰。請說服其他人：為什麼不該投你（你的立場與理由），並指出另一位平票者哪裡可疑、呼籲大家投他。",
 }
 
 
@@ -172,7 +172,11 @@ def generate_ai_speech(
     alive_seats = [p["seat"] for p in state["players"] if p["alive"]]
     known_info_text = "\n".join(f"- {item}" for item in player.get("known_info", [])) or "無特殊私密資訊"
     contradictions_text = (
-        "\n".join(f"- {c['player_seat']} 號：{c['description']}" for c in state.get("contradictions", []))
+        "\n".join(
+            f"- {c['player_seat']} 號（第{c.get('day_a', '?')}天）：「{str(c.get('statement_a', ''))[:40]}」vs「{str(c.get('statement_b', ''))[:40]}」"
+            "｜自動偵測，可能有誤，請自行核對原文；不同天的改變不算矛盾"
+            for c in state.get("contradictions", [])
+        )
         or "目前尚無經確認的矛盾"
     )
     past_votes = [f for f in state.get("public_facts", []) if "投票" in f]
@@ -316,8 +320,18 @@ def digest_and_detect_contradictions(
                 seat_int = int(item.get("player_seat") or 0)
             except (ValueError, TypeError):
                 seat_int = 0
+            try:
+                day_a = int(item.get("day_a"))
+                day_b = int(item.get("day_b"))
+            except (ValueError, TypeError):
+                day_a = day_b = None
+            # 自我矛盾必須是「同一天」的兩個說法；不同天的立場改變不算矛盾
+            if item["kind"] == "self_conflict" and (day_a is None or day_a != day_b):
+                continue
             clean_conts.append({
                 "player_seat": seat_int,
+                "day_a": day_a,
+                "day_b": day_b,
                 "kind": item["kind"],
                 "statement_a": a,
                 "statement_b": b,
