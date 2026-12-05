@@ -33,7 +33,10 @@ DEFAULT_ANGLES = ["分析某位玩家的投票流向是否合理", "追問某位
 QUIET_CLAIMS = ("女巫", "獵人", "騎士")
 # 評論他人發言的關鍵字（用來抓「評論尚未發言的人」）
 CRITIC_WORDS = r"語氣|發言|沉默|說法|態度|話術|跟風|像狼|可疑|矛盾|不連貫|急著|急於"
-DEFAULT_BANNED = ["留白", "測水"]   # 已被 AI 用爛的詞
+DEFAULT_BANNED = ["留白", "測水", "系統紀錄", "系統事實"]   # 已被 AI 用爛的詞
+# 「前面的人都在等／觀望／棄票」這類沒有資訊量的概述
+RECAP_PAT = (r"(?:前面|前[兩二三四五六七八九]位|前幾位|大家|[\d、,，\-~]+號)[^。，；]{0,4}"
+             r"(?:都|皆|多數|大多|多)[^。，；]{0,3}(?:在)?(?:等|觀望|棄票|暫不投|觀察)")
 NIGHT_CAUSES = ("狼人襲擊", "女巫毒殺")
 NOSPEAK_WORDS = r"(?:尚未|還沒|沒有|沒)(?:發言|說話)|還沒開口|沉默"
 NOT_YET_WORDS = ("尚未", "還沒", "沒發言", "等", "待", "之後")
@@ -66,6 +69,8 @@ class WerewolfGame:
         self.win_rule = config.get("win_rule", "side_kill")  # "side_kill" 屠邊 / "city_kill" 屠城
         self.speech_max_chars = int(config.get("speech_max_chars", 110))
         # 哪幾天允許棄票（預設只有第一天）
+        # 哪幾個夜晚女巫不能用毒（預設只有第一夜）
+        self.poison_block_nights = [int(x) for x in config.get("poison_block_nights", [1])]
         self.abstain_days = [int(x) for x in config.get("abstain_days", [1])]
         cfg_banned = list(config.get("banned_phrases", []))
         self.banned_words = cfg_banned + [w for w in DEFAULT_BANNED if w not in cfg_banned]
@@ -301,6 +306,26 @@ class WerewolfGame:
             return None
         return lean if lean in alive and lean != seat else None
 
+    @staticmethod
+    def _bigrams(t: str) -> set:
+        t = re.sub(r"[\s，。、！？,.：:；;「」（）()\d號]", "", t)
+        return {t[i:i + 2] for i in range(len(t) - 1)}
+
+    def similar_to_recent(self, text: str, recent: str, threshold: float = 0.28) -> Optional[str]:
+        """和本輪前面某位發言幾乎一樣就回傳該座位（或「前面」）。"""
+        a = self._bigrams(text)
+        if len(a) < 8:
+            return None
+        for line in (recent or "").split("\n"):
+            m = re.match(r"\s*(\d+)\s*號[^：:]*[：:](.*)", line)
+            body = m.group(2) if m else line
+            b = self._bigrams(body)
+            if len(b) < 8:
+                continue
+            if len(a & b) / min(len(a), len(b)) > threshold:
+                return m.group(1) if m else "前面"
+        return None
+
     def validate_speech(
         self,
         player: Dict[str, Any],
@@ -308,6 +333,7 @@ class WerewolfGame:
         lean: Optional[int] = None,
         unspoken: Optional[List[int]] = None,
         mode: str = "白天發言",
+        recent: str = "",
     ) -> str:
         """檢查發言是否違規；回傳警告文字（空字串代表通過）。"""
         seat = player["seat"]
@@ -336,7 +362,11 @@ class WerewolfGame:
         # 5. 神職沒被點名前不要亮牌（預言家、平民不受限；遺言與 PK 不受限）
         if mode == "白天發言":
             m = re.search(r"我是\s*(女巫|獵人|騎士)", text)
-            if m and self.pressure_on(seat) == 0:
+            silver_pressed = (
+                m is not None and m.group(1) == "女巫" and player["role"] == "witch"
+                and any(self.pressure_on(x) > 0 for x in self.state.get("witch_saved", []) if self.get_player(x)["alive"])
+            )
+            if m and self.pressure_on(seat) == 0 and not silver_pressed:
                 return (f"{head}目前沒有任何人表示要放逐你，不需要公開「{m.group(1)}」身份（亮牌只會被狼人針對）。"
                         "請不要說「我是女巫／獵人／騎士」，claim_role 填 null，像普通好人一樣發言。")
 
@@ -418,6 +448,26 @@ class WerewolfGame:
             if b and b in text:
                 return f"{head}請不要使用「{b}」這個說法，換成你自己的話。"
 
+        # 15. 講查驗結果必須先公開身份（不可半透露）
+        if (re.search(r"(?:我|昨晚|昨夜)[^。；！？]{0,6}驗(?:了|到|過)?\s*\d+\s*號", text)
+                and not re.search(r"我是\s*預言家", text) and player.get("claimed_role") != "預言家"):
+            return (f"{head}你在講查驗結果，就必須先公開身份：「我是預言家，昨晚驗了X號，結果是…」。"
+                    "不要說「根據系統紀錄」這種話；如果你不想跳身份，就完全不要提到任何查驗結果。")
+
+        # 16. 不要用英文 Day1
+        if re.search(r"\bDay\s*\d", text, re.I):
+            return f"{head}請用「第一天」「第二天」，不要寫 Day1、Day2。"
+
+        # 17. 不概述前面的人在做什麼、不跟前面的發言雷同
+        if mode == "白天發言":
+            if re.search(RECAP_PAT, text):
+                return (f"{head}不要概述「前面的人都在等／觀望／棄票」，這沒有任何資訊量。"
+                        "請直接說你自己的判斷：你對某位『已經發言的人』的具體說法有什麼疑問，或你今天的投票原則。")
+            sim = self.similar_to_recent(text, recent)
+            if sim:
+                return (f"{head}你的發言和{'前面的人' if sim == '前面' else sim + ' 號'}幾乎一樣，沒有新內容。"
+                        "請針對某個人的具體說法提出你自己的疑問或觀點。")
+
         # 8. 預言家不可懷疑自己的金水
         if player["role"] == "seer" and lean in self.seer_results(player, "好人"):
             return f"{head}{lean} 號是你驗出的好人（金水），你不可能傾向放逐他。請改選其他人，或填 null。"
@@ -450,6 +500,14 @@ class WerewolfGame:
                     "【情勢提醒】你手上已有查驗結果，現在是跳預言家報驗的好時機："
                     "說「我是預言家，昨晚驗了X號，結果是好人／狼人」，讓好人有資訊可用。"
                 )
+
+        if player["role"] == "witch" and player.get("claimed_role") != "女巫":
+            pressed = [x for x in self.state.get("witch_saved", [])
+                       if self.get_player(x)["alive"] and self.pressure_on(x) > 0]
+            if pressed:
+                hints.append(
+                    f"【情勢提醒】你救過的 {pressed} 號（銀水，一定是好人）正被人點名要放逐。"
+                    f"你可以認真考慮跳女巫報銀水保他：說「我是女巫，第N晚救了{pressed[0]}號」；也要權衡跳身份後會被狼人針對。")
 
         if player["camp"] == "wolf" and others_seer and player.get("claimed_role") != "預言家":
             mates_claimed = any(self.get_player(t).get("claimed_role") == "預言家" for t in self.teammates_of(player))
@@ -504,11 +562,20 @@ class WerewolfGame:
             if claim in self.VALID_CLAIMS and not re.search(rf"我是\s*{claim}", speech):
                 speech = f"我是{claim}，" + speech   # 跳身份必須明確說出「我是XXX」
             lean = self._parse_lean(out.get("vote_lean"), seat, alive)
-            warn = self.validate_speech(player, speech, lean=lean, unspoken=unspoken, mode=mode)
+            warn = self.validate_speech(player, speech, lean=lean, unspoken=unspoken, mode=mode, recent=recent_speeches)
+            if warn:
+                self.log_secret(f"{seat}號發言被擋（{mode}）：{warn.replace('【上次輸出違規】', '')}｜原文：{speech}")
             if not warn:
                 break
         if warn:
-            speech = "目前資訊還不夠，我先聽完大家的發言再決定站邊。"
+            if mode == "遺言":
+                speech = "我的遺言沒有更多資訊，請大家根據已經公開的發言和票型自己判斷，小心被帶風向。"
+            elif mode == "PK發言":
+                speech = "我沒有更多可補充的，請大家依今天的發言和票型決定。"
+            elif mode == "白天發言" and not unspoken:
+                speech = "我沒有更多線索，今天會根據已經聽到的發言投票。"
+            else:
+                speech = "目前資訊還不夠，我先聽完大家的發言再決定站邊。"
             out["inner_thought"] = "多次重寫仍違規，改用保守發言。"
             lean = None
         thought = out["inner_thought"]
@@ -616,8 +683,10 @@ class WerewolfGame:
             except (ValueError, TypeError):
                 t_int = None
             if allow_zero and t_int == 0:
+                self.log_secret(f"{actor['seat']}號({actor['role_cn']}) {action_type} → 棄票｜理由：{dec.get('_raw_reason')}")
                 return None
             if t_int in candidates:
+                self.log_secret(f"{actor['seat']}號({actor['role_cn']}) {action_type} → {t_int}號｜理由：{dec.get('_raw_reason')}")
                 return t_int
         return None if allow_zero else random.choice(candidates)
 
@@ -717,17 +786,15 @@ class WerewolfGame:
                 elif self.state["witch_has_poison"] and dec.get("poison_target") is not None:
                     try:
                         pt = int(dec["poison_target"])
-                        _, _, kill_claims = self.claimed_check_info()
                         silver = self.state.get("witch_saved", [])
-                        allowed = pt in kill_claims or len(self.alive_players()) <= 5
-                        if pt in silver:
-                            allowed = False   # 不會毒自己救過的人
+                        # 毒藥限制：只有指定的夜晚（預設第一夜）不能用毒；也不會毒自己救過的人
+                        allowed = day not in self.poison_block_nights and pt not in silver
                         if pt in self.alive_seats() and pt != witch["seat"]:
                             if allowed:
                                 poison_target = pt
                                 self.state["witch_has_poison"] = False
                             else:
-                                self.log_secret(f"女巫想毒 {pt} 號，但沒有足夠依據（無預言家查殺、場上人數仍多、或是銀水），本晚不用毒。")
+                                self.log_secret(f"女巫想毒 {pt} 號，但第{day}夜禁止用毒或該人是銀水，本晚不用毒。")
                     except (ValueError, TypeError):
                         pass
             if save_applied:
@@ -735,6 +802,15 @@ class WerewolfGame:
                 self.log_secret(f"女巫 {witch['seat']} 號使用解藥救了 {wolf_target} 號。")
             if poison_target is not None:
                 self.log_secret(f"女巫 {witch['seat']} 號毒殺了 {poison_target} 號。")
+            # 女巫的私密資訊：之後的發言與投票都要看得到（銀水、毒殺）
+            if wolf_target is not None:
+                if save_applied:
+                    witch["known_info"].append(
+                        f"第{day}晚狼人襲擊 {wolf_target} 號，你用解藥救了他（銀水）。本局狼人不會刀自己人，所以 {wolf_target} 號一定是好人。")
+                else:
+                    witch["known_info"].append(f"第{day}晚狼人襲擊了 {wolf_target} 號，你沒有救他。")
+            if poison_target is not None:
+                witch["known_info"].append(f"第{day}晚你毒殺了 {poison_target} 號。")
 
         # 結算夜晚死亡
         night_deaths: List[Tuple[int, str, bool]] = []
@@ -895,8 +971,12 @@ class WerewolfGame:
             cands = [s for s in cands if s not in gold] or cands
         if voter["camp"] == "good" and voter["role"] != "seer":
             seers, gold, _ = self.claimed_check_info()
-            if len(seers) == 1 and seers[0]["seat"] != voter["seat"]:   # 只有一位預言家跳出：不投他報的金水
-                cands = [s for s in cands if s not in gold]
+            if len(seers) == 1 and seers[0]["seat"] != voter["seat"]:
+                # 只有一位預言家跳出：好人不投他本人、也不投他報的金水
+                cands = [s for s in cands if s not in gold and s != seers[0]["seat"]]
+        if voter["role"] == "witch":   # 女巫不投自己的銀水
+            silver = set(self.state.get("witch_saved", []))
+            cands = [s for s in cands if s not in silver] or cands
         if voter["camp"] == "wolf":   # 狼人不投隊友
             mates = set(self.teammates_of(voter))
             cands = [s for s in cands if s not in mates] or cands
@@ -928,9 +1008,17 @@ class WerewolfGame:
             lean = v.get("vote_lean") if use_lean else None
             if lean in cands:
                 ctx += f"你今天發言時表示傾向投 {lean} 號，除非出現新資訊，請與自己的發言保持一致。"
-            ballots[v["seat"]] = self.choose_target(
+            tgt = self.choose_target(
                 actor=v, action_type="vote", candidates=cands, context=ctx, allow_zero=can_abstain
             )
+            if not v["is_human"] and not forced and lean in cands and tgt is not None and tgt != lean:
+                # 發言說投A、票卻投B：再確認一次（「更多人指向某人」不算新證據）
+                tgt = self.choose_target(
+                    actor=v, action_type="vote", candidates=cands, allow_zero=can_abstain,
+                    context=ctx + f"【再確認】你發言時說傾向投 {lean} 號，但剛剛選了 {tgt} 號。"
+                                  f"「更多人指向某人」不算新證據；若沒有新的具體證據，請維持 {lean} 號。",
+                )
+            ballots[v["seat"]] = tgt
 
         tally: Dict[int, float] = {s: 0.0 for s in pool}
         records: List[str] = []
