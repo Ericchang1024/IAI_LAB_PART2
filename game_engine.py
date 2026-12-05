@@ -33,7 +33,21 @@ DEFAULT_ANGLES = ["分析某位玩家的投票流向是否合理", "追問某位
 QUIET_CLAIMS = ("女巫", "獵人", "騎士")
 # 評論他人發言的關鍵字（用來抓「評論尚未發言的人」）
 CRITIC_WORDS = r"語氣|發言|沉默|說法|態度|話術|跟風|像狼|可疑|矛盾|不連貫|急著|急於"
-NOT_YET_WORDS = ("尚未", "還沒", "沒發言", "等", "聽", "待", "之後")
+NOT_YET_WORDS = ("尚未", "還沒", "沒發言", "等", "待", "之後")
+
+
+# 「8號」「8、10號」「8和10號」這類座位寫法
+SEAT_GROUP = re.compile(r"(\d+(?:\s*[、,，和及與跟]\s*\d+)*)\s*號")
+VOTE_VERB = r"(?:投(?:票)?(?:給|向)?|放逐|票投|把票(?:投)?(?:給|向)?)"
+# 「之後才會發生」的等待用語（最後一位發言者不該說）
+WAIT_FORWARD = r"等.{0,10}(?:發言|說完).{0,4}(?:再|後|才)|先聽後面|聽後面"
+
+
+def seat_groups(text: str) -> List[Tuple[List[int], int, int]]:
+    res: List[Tuple[List[int], int, int]] = []
+    for m in SEAT_GROUP.finditer(text):
+        res.append(([int(x) for x in re.findall(r"\d+", m.group(1))], m.start(), m.end()))
+    return res
 
 
 def fmt_tally(tally: Dict[int, float]) -> str:
@@ -261,10 +275,13 @@ class WerewolfGame:
         """檢查發言是否違規；回傳警告文字（空字串代表通過）。"""
         seat = player["seat"]
         head = "【上次輸出違規】"
+        unspoken = unspoken or []
+        groups = seat_groups(text)
 
-        # 1. 投自己
-        if re.search(rf"(?:投(?:票)?|放逐)(?:給|向)?\s*(?<!\d){seat}\s*號", text):
-            return f"{head}你是 {seat} 號，卻說要投自己。請改成傾向投其他存活玩家，且不要用號碼稱呼自己。"
+        # 1. 用號碼提到自己（含「等8、10號發言」這種把自己算進去的說法、投自己）
+        if any(seat in nums for nums, _, _ in groups) or re.search(rf"{VOTE_VERB}\s*(?<!\d){seat}\s*號", text):
+            return (f"{head}你就是 {seat} 號，發言中不可以用號碼提到自己"
+                    f"（包含「等{seat}號發言」「投{seat}號」）。提到自己請用「我」，「等某人發言」的對象只能是其他人。")
 
         # 2. 時間用語：放逐投票在白天
         if re.search(r"今晚[^。，；！？]{0,8}(?:投|放逐)", text):
@@ -286,22 +303,34 @@ class WerewolfGame:
                 return (f"{head}目前沒有任何人表示要放逐你，不需要公開「{m.group(1)}」身份（亮牌只會被狼人針對）。"
                         "請不要說「我是女巫／獵人／騎士」，claim_role 填 null，像普通好人一樣發言。")
 
-        # 6. 第一天不可評論尚未發言的人
-        if self.state["day"] == 1 and mode == "白天發言":
-            for u in (unspoken or []):
-                for mm in re.finditer(rf"(?<!\d){u}\s*號", text):
-                    ctx = text[max(0, mm.start() - 6): mm.end() + 10]
-                    if any(k in ctx for k in NOT_YET_WORDS):
+        if mode == "白天發言":
+            # 6. 最後一位發言者後面沒有人了，不能說「等後面的人發言再決定」
+            if not unspoken and re.search(WAIT_FORWARD, text):
+                return (f"{head}你是本輪最後一位發言者，之後沒有任何人要發言了。"
+                        "請根據已經聽到的發言直接表態，不要說「等別人發言再決定」。")
+
+            # 7. 第一天：不可把票投給尚未發言的人，也不可評論他們的發言
+            if self.state["day"] == 1 and unspoken:
+                if lean in unspoken:
+                    return (f"{head}{lean} 號今天還沒有發言，第一天你不可以把票投向尚未發言的人。"
+                            "vote_lean 請填 null（打算棄票或資訊不足），或只選已發言的人。")
+                for nums, s0, e0 in groups:
+                    hit = [u for u in nums if u in unspoken]
+                    if not hit:
                         continue
-                    if re.search(CRITIC_WORDS, ctx):
-                        return (f"{head}{u} 號今天還沒有發言，你不可以評論他的語氣、態度或說法。"
+                    if re.search(VOTE_VERB + r"\s*$", text[max(0, s0 - 8): s0]):
+                        return (f"{head}{hit[0]} 號今天還沒有發言，你不可以說要投他。"
+                                "資訊不足時請坦白說先聽後面、今天可能棄票。")
+                    ctx = text[max(0, s0 - 6): e0 + 10]
+                    if not any(k in ctx for k in NOT_YET_WORDS) and re.search(CRITIC_WORDS, ctx):
+                        return (f"{head}{hit[0]} 號今天還沒有發言，你不可以評論他的語氣、態度或說法。"
                                 "請只評論已發言的人，或坦白說資訊不足、先聽後面。")
 
-        # 7. 預言家不可懷疑自己的金水
+        # 8. 預言家不可懷疑自己的金水
         if player["role"] == "seer" and lean in self.seer_results(player, "好人"):
             return f"{head}{lean} 號是你驗出的好人（金水），你不可能傾向放逐他。請改選其他人，或填 null。"
 
-        # 8. 狼人不把票投向隊友
+        # 9. 狼人不把票投向隊友
         if lean is not None and lean in self.teammates_of(player):
             return f"{head}你傾向放逐的 {lean} 號是你的隊友，狼人不應把票投向隊友。請改選好人，或填 null。"
 
@@ -770,16 +799,21 @@ class WerewolfGame:
             lean = v.get("vote_lean") if use_lean else None
             if lean in cands:
                 ctx += f"你今天發言時表示傾向投 {lean} 號，除非出現新資訊，請與自己的發言保持一致。"
-            target = self.choose_target(actor=v, action_type="vote", candidates=cands, context=ctx)
-            if target is not None:
-                ballots[v["seat"]] = target
+            # allow_zero=True：輸入 0（或 AI 回傳 0／null）代表棄票
+            ballots[v["seat"]] = self.choose_target(
+                actor=v, action_type="vote", candidates=cands, context=ctx, allow_zero=True
+            )
 
         tally: Dict[int, float] = {s: 0.0 for s in pool}
         records: List[str] = []
         self.log(f"📣 {label}投票揭曉：")
         for v in voters:
-            target = ballots.get(v["seat"])
+            if v["seat"] not in ballots:
+                continue
+            target = ballots[v["seat"]]
             if target is None:
+                records.append(f"{v['seat']}號→棄票")
+                self.log(f"{v['seat']} 號棄票。")
                 continue
             tally[target] += 1.0
             records.append(f"{v['seat']}號→{target}號")
@@ -818,16 +852,25 @@ class WerewolfGame:
         self.log(f"\n🗳️ 第 {day} 天投票階段（所有人同時投票，不可投自己）")
         voters = self.alive_players()
         alive_all = self.alive_seats()
-        ctx = "請投票選出今天要放逐出局的玩家（所有人同時投票，你看不到別人的票；每人一票）。"
+        ctx = "請投票選出今天要放逐出局的玩家（所有人同時投票，你看不到別人的票；每人一票）。你也可以棄票（target 填 0）。"
+        if day == 1:
+            ctx += ("第一天資訊很少，若沒有致命證據（預言家查殺、騎士決鬥結果、明確的自相矛盾或事實衝突），"
+                    "建議棄票（target 填 0），避免誤放逐好人。")
         tally, records = self.run_vote_round(voters, alive_all, "", ctx, use_lean=True)
 
         events.append("放逐投票明細：" + "、".join(records))
         shown = {s: c for s, c in tally.items() if c > 0}
         self.add_fact(
-            f"第{day}天【白天放逐投票】（所有存活玩家各一票）得票："
-            f"{fmt_tally(shown)}；明細：{'、'.join(records)}。"
+            f"第{day}天【白天放逐投票】（所有存活玩家各一票，可棄票）得票："
+            f"{fmt_tally(shown) or '無人得票'}；明細：{'、'.join(records)}。"
         )
         max_votes = max(tally.values()) if tally else 0.0
+        if max_votes == 0:
+            msg = "全員棄票，今日無人被放逐出局。"
+            self.log(msg)
+            events.append(msg)
+            self.add_fact(f"第{day}天全員棄票，無人出局。")
+            return events
         top_targets = [s for s, cnt in tally.items() if cnt == max_votes]
 
         if len(top_targets) == 1:
@@ -858,12 +901,18 @@ class WerewolfGame:
             self.add_fact(f"第{day}天PK無人可投票，無人出局。")
             return events
 
-        pk_ctx = f"平票 PK 重投：你只能在平票者 {tied} 之間選一位放逐（你看不到別人的票）。"
+        pk_ctx = f"平票 PK 重投：你只能在平票者 {tied} 之間選一位放逐，也可以棄票（target 填 0）。你看不到別人的票。"
         tally2, records2 = self.run_vote_round(pk_voters, tied, "PK ", pk_ctx, use_lean=False)
         events.append("PK投票明細：" + "、".join(records2))
         shown2 = {s: c for s, c in tally2.items() if c > 0}
-        self.add_fact(f"第{day}天【PK重投】得票：{fmt_tally(shown2)}；明細：{'、'.join(records2)}。")
+        self.add_fact(f"第{day}天【PK重投】得票：{fmt_tally(shown2) or '無人得票'}；明細：{'、'.join(records2)}。")
         max2 = max(tally2.values()) if tally2 else 0.0
+        if max2 == 0:
+            msg = "PK 投票全員棄票，今日無人被放逐出局。"
+            self.log(msg)
+            events.append(msg)
+            self.add_fact(f"第{day}天PK重投全員棄票，無人出局。")
+            return events
         top2 = [s for s, cnt in tally2.items() if cnt == max2]
         if len(top2) == 1:
             banished = top2[0]
