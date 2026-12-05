@@ -340,6 +340,12 @@ class WerewolfGame:
         head = "【上次輸出違規】"
         unspoken = unspoken or []
         groups = seat_groups(text)
+        # 自己報出的（或自己驗到的）查殺對象：預言家就是要號召大家投他，即使他還沒發言
+        own_kills = {int(m.group(1)) for m in re.finditer(
+            r"我[^。；！？]{0,14}驗(?:了|過)?\s*(\d+)\s*號[^。；！？]{0,8}?(?:狼人|查殺)", text)}
+        if player["role"] == "seer":
+            own_kills |= set(self.seer_results(player, "狼人"))
+        own_kills |= {t for t, r in player.get("claimed_checks", []) if r == "狼人"}
 
         # 1. 用號碼提到自己（含「等8、10號發言」這種把自己算進去的說法、投自己）
         if any(seat in nums for nums, _, _ in groups) or re.search(rf"{VOTE_VERB}\s*(?<!\d){seat}\s*號", text):
@@ -392,11 +398,11 @@ class WerewolfGame:
 
             # 7. 第一天：不可把票投給尚未發言的人，也不可評論他們的發言
             if self.state["day"] == 1 and unspoken:
-                if lean in unspoken:
+                if lean in unspoken and lean not in own_kills:
                     return (f"{head}{lean} 號今天還沒有發言，第一天你不可以把票投向尚未發言的人。"
                             "vote_lean 請填 null（打算棄票或資訊不足），或只選已發言的人。")
                 for nums, s0, e0 in groups:
-                    hit = [u for u in nums if u in unspoken]
+                    hit = [u for u in nums if u in unspoken and u not in own_kills]
                     if not hit:
                         continue
                     if re.search(VOTE_VERB + r"\s*$", text[max(0, s0 - 8): s0]):
@@ -468,6 +474,26 @@ class WerewolfGame:
                 return (f"{head}你的發言和{'前面的人' if sim == '前面' else sim + ' 號'}幾乎一樣，沒有新內容。"
                         "請針對某個人的具體說法提出你自己的疑問或觀點。")
 
+        # 18. 不同天的投票傾向改變不是矛盾
+        for sent in re.split(r"[。！？；]", text):
+            if (re.search(r"昨天|昨日|前一天|上一輪|第[一二三四五六七八九十\d]+天", sent)
+                    and re.search(r"矛盾|前後不一|改口|變卦|反覆|搖擺", sent) and "投" in sent):
+                return (f"{head}不同天的投票傾向改變不是矛盾（情勢變了，傾向自然會變）。"
+                        "只有「同一天之內」自己說的話互相衝突才算矛盾。請換一個有根據的理由，或不要提這點。")
+
+        # 19. 被預言家（宣稱）查殺時，必須正面回應、自證
+        accusers = [a for a in self.claimed_check_info()[2].get(seat, []) if a != seat]
+        if accusers and mode in ("白天發言", "遺言", "PK發言") and not re.search(
+                r"預言家|查殺|報驗|悍跳|假的|冤枉|驗", text):
+            return (f"{head}{accusers} 號（自稱預言家）報你是狼人（查殺）。你必須在發言中正面回應並自證，"
+                    "例如質疑他是假預言家、說明你自己的立場與投票理由，不可以沉默或轉移話題。")
+
+        # 20. 女巫不可半透露銀水
+        if (player["role"] == "witch" and "銀水" in text and not re.search(r"我是\s*女巫", text)
+                and player.get("claimed_role") != "女巫"):
+            return (f"{head}你提到了銀水，就必須先公開身份：「我是女巫，第N晚救了X號」；"
+                    "如果你不想跳女巫，就完全不要提銀水（可以只說你不投某人）。")
+
         # 8. 預言家不可懷疑自己的金水
         if player["role"] == "seer" and lean in self.seer_results(player, "好人"):
             return f"{head}{lean} 號是你驗出的好人（金水），你不可能傾向放逐他。請改選其他人，或填 null。"
@@ -516,7 +542,29 @@ class WerewolfGame:
                     f"【情勢提醒】{others_seer} 號已跳預言家。狼隊通常會安排一人悍跳預言家對抗；"
                     "若你選擇悍跳，必須說「我是預言家，昨晚驗了X號」，且不可把隊友報成查殺。你的隊友尚未跳預言家，所以不會有重複悍跳的問題。"
                 )
+        accusers = [a for a in self.claimed_check_info()[2].get(seat, []) if a != seat]
+        if accusers:
+            alive_note = "（他已出局）" if not all(self.get_player(a)["alive"] for a in accusers) else ""
+            tone = "你是狼人，要像被冤枉的好人那樣理直氣壯地反駁。" if player["camp"] == "wolf" else "你是好人，要清楚地辯解。"
+            hints.append(
+                f"【情勢提醒】{accusers} 號（自稱預言家）{alive_note}報你是狼人（查殺）。你必須在發言中正面回應並自證："
+                "(1) 質疑他是假預言家（例如報驗時機、是否有人對跳、他報驗後的行為）；(2) 說明你自己的立場和你的投票理由；"
+                f"(3) 請大家依邏輯判斷真偽。不可沉默或轉移話題。{tone}")
         return "\n".join(hints)
+
+    def seer_fallback(self, player: Dict[str, Any]) -> Optional[Tuple[str, Optional[int]]]:
+        """真預言家的發言多次被擋時，用罐頭報驗，確保查驗資訊一定送得出去。"""
+        if player["is_human"] or player["role"] != "seer" or not player.get("check_log"):
+            return None
+        parts = ["我是預言家。"]
+        kills: List[int] = []
+        for n, t, r in player["check_log"]:
+            parts.append(f"我第{n}晚驗了{t}號，結果是{r}。")
+            if r == "狼人" and self.get_player(t)["alive"]:
+                kills.append(t)
+        if kills:
+            parts.append(f"{kills[0]}號是狼人，今天請大家投{kills[0]}號。")
+        return "".join(parts), (kills[0] if kills else None)
 
     def speak(self, player: Dict[str, Any], mode: str, recent_speeches: str,
               unspoken: Optional[List[int]] = None) -> str:
@@ -568,16 +616,20 @@ class WerewolfGame:
             if not warn:
                 break
         if warn:
-            if mode == "遺言":
-                speech = "我的遺言沒有更多資訊，請大家根據已經公開的發言和票型自己判斷，小心被帶風向。"
-            elif mode == "PK發言":
-                speech = "我沒有更多可補充的，請大家依今天的發言和票型決定。"
-            elif mode == "白天發言" and not unspoken:
-                speech = "我沒有更多線索，今天會根據已經聽到的發言投票。"
+            fb = self.seer_fallback(player) if mode in ("白天發言", "遺言") else None
+            if fb:
+                speech, lean = fb
             else:
-                speech = "目前資訊還不夠，我先聽完大家的發言再決定站邊。"
-            out["inner_thought"] = "多次重寫仍違規，改用保守發言。"
-            lean = None
+                lean = None
+                if mode == "遺言":
+                    speech = "我的遺言沒有更多資訊，請大家根據已經公開的發言和票型自己判斷，小心被帶風向。"
+                elif mode == "PK發言":
+                    speech = "我沒有更多可補充的，請大家依今天的發言和票型決定。"
+                elif mode == "白天發言" and not unspoken:
+                    speech = "我沒有更多線索，今天會根據已經聽到的發言投票。"
+                else:
+                    speech = "目前資訊還不夠，我先聽完大家的發言再決定站邊。"
+            out["inner_thought"] = "多次重寫仍違規，改用備用發言。"
         thought = out["inner_thought"]
         self.log(f"[{mode}] {seat} 號：{speech}", private_msg=f"{seat}號({player['role_cn']}) 決策筆記：{thought}")
         self.state["history"].append(f"第{self.state['day']}天 {mode} - {seat}號：{speech}")
@@ -738,6 +790,7 @@ class WerewolfGame:
                     tp = self.get_player(target_c)
                     seer.setdefault("checked", []).append(target_c)
                     seer.setdefault("check_results", {})[target_c] = tp["camp_cn"]
+                    seer.setdefault("check_log", []).append([day, target_c, tp["camp_cn"]])
                     info_str = f"第{day}晚查驗 {target_c} 號為【{tp['camp_cn']}】"
                     seer["known_info"].append(info_str)
                     if seer["is_human"]:
@@ -1083,6 +1136,14 @@ class WerewolfGame:
             f"第{day}天【白天放逐投票】（所有存活玩家各一票，可棄票）得票："
             f"{fmt_tally(shown) or '無人得票'}；明細：{'、'.join(records)}。"
         )
+        # 預言家（宣稱）查殺的對象還活著時，記錄誰沒有投他（供後續推理）
+        _, _, kill_map = self.claimed_check_info()
+        for t, by in kill_map.items():
+            if t in alive_all:
+                for_t = {int(r.split("號")[0]) for r in records if r.endswith(f"→{t}號")}
+                missed = [v["seat"] for v in voters if v["seat"] != t and v["seat"] not in for_t]
+                if missed:
+                    self.add_fact(f"第{day}天投票時，預言家（宣稱，報驗者 {by} 號）查殺的 {t} 號還活著，沒有投給 {t} 號的人：{missed}。")
         max_votes = max(tally.values()) if tally else 0.0
         if max_votes == 0:
             msg = "全員棄票，今日無人被放逐出局。"

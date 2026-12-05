@@ -172,7 +172,11 @@ def generate_ai_speech(
     alive_seats = [p["seat"] for p in state["players"] if p["alive"]]
     known_info_text = "\n".join(f"- {item}" for item in player.get("known_info", [])) or "無特殊私密資訊"
     contradictions_text = (
-        "\n".join(f"- {c['player_seat']} 號：{c['description']}" for c in state.get("contradictions", []))
+        "\n".join(
+            f"- {c['player_seat']} 號（第{c.get('day_a', '?')}天）：「{str(c.get('statement_a', ''))[:40]}」vs「{str(c.get('statement_b', ''))[:40]}」"
+            "｜自動偵測，可能有誤，請自行核對原文；不同天的改變不算矛盾"
+            for c in state.get("contradictions", [])
+        )
         or "目前尚無經確認的矛盾"
     )
     past_votes = [f for f in state.get("public_facts", []) if "投票" in f]
@@ -316,8 +320,18 @@ def digest_and_detect_contradictions(
                 seat_int = int(item.get("player_seat") or 0)
             except (ValueError, TypeError):
                 seat_int = 0
+            try:
+                day_a = int(item.get("day_a"))
+                day_b = int(item.get("day_b"))
+            except (ValueError, TypeError):
+                day_a = day_b = None
+            # 自我矛盾必須是「同一天」的兩個說法；不同天的立場改變不算矛盾
+            if item["kind"] == "self_conflict" and (day_a is None or day_a != day_b):
+                continue
             clean_conts.append({
                 "player_seat": seat_int,
+                "day_a": day_a,
+                "day_b": day_b,
                 "kind": item["kind"],
                 "statement_a": a,
                 "statement_b": b,
