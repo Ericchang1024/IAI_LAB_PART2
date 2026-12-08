@@ -104,6 +104,88 @@ def facts_text(state: Dict[str, Any], limit: int = 60) -> str:
     return "\n".join(f"- {f}" for f in facts) or "（目前沒有紀錄）"
 
 
+def role_analysis_text(state: Dict[str, Any]) -> str:
+    """只用公開資訊整理「幾神幾民幾狼」與可推演的結論，給 AI 做陣營分析用。"""
+    players = state["players"]
+    alive = [p["seat"] for p in players if p["alive"]]
+    dead = [p["seat"] for p in players if not p["alive"]]
+    facts = state.get("public_facts", [])
+
+    def seats_of(pattern: str) -> List[int]:
+        out: List[int] = []
+        for f in facts:
+            m = re.search(pattern, f)
+            if m:
+                out.append(int(m.group(1)))
+        return out
+
+    night_dead = seats_of(r"：(\d+)號出局（夜間死亡）")
+    vote_dead = seats_of(r"：(\d+)號出局（(?:白天投票放逐|PK後投票放逐)）")
+    revealed: Dict[str, str] = state.get("revealed", {})
+    wolves_known = [s for s, r in revealed.items() if r in ("狼人", "狼王")]
+
+    lines = [
+        "本局配置：共 10 人＝好人 7（神職 4：預言家、女巫、獵人、騎士＋平民 3）＋狼人 3（普通狼人 2＋狼王 1）。"
+        "屠邊規則：好人的神職全部出局，或平民全部出局，狼人就獲勝。",
+        f"目前存活 {len(alive)} 人：{alive}；已出局 {len(dead)} 人：{dead}。",
+    ]
+    if revealed:
+        lines.append("已公開確認的身份：" + "、".join(f"{s}號={r}" for s, r in revealed.items()) + "。")
+    lines.append(
+        f"已確認出局的狼人：{len(wolves_known)} 隻 → 場上狼人最多還剩 {3 - len(wolves_known)} 隻"
+        "（沒有公開翻牌的出局者，身份都還不確定）。")
+    if night_dead:
+        lines.append(f"夜間死亡的人：{night_dead}。本局狼人不會刀自己人，所以他們多半是好人（除非被女巫毒殺）。")
+    if vote_dead:
+        lines.append(f"被放逐的人：{vote_dead}，身份未公開，不能直接斷定是好人或狼人。")
+    claims: Dict[str, List[int]] = {}
+    for p in players:
+        if p.get("claimed_role"):
+            claims.setdefault(p["claimed_role"], []).append(p["seat"])
+    if claims:
+        lines.append("玩家自稱身份：" + "；".join(f"{r}={v}" for r, v in claims.items()) + "（都只是宣稱）。")
+    by_day: Dict[int, List[int]] = {}
+    for f in facts:
+        m = re.search(r"第(\d+)天：(\d+)號出局（夜間死亡）", f)
+        if m:
+            by_day.setdefault(int(m.group(1)), []).append(int(m.group(2)))
+    for d, ss in by_day.items():
+        if len(ss) >= 2:
+            lines.append(f"第{d}天夜裡死了 {len(ss)} 人 {ss}：狼人一晚只能刀 1 人，所以其中至少 1 人是被女巫毒殺"
+                         "（當晚女巫還活著且用了毒藥；被毒的人多半是壞人）。")
+    wolf_seats = {int(k) for k, v in revealed.items() if v in ("狼人", "狼王")}
+    for p in players:
+        if p.get("claimed_role") == "預言家" and p["seat"] in wolf_seats:
+            ks = [t for t, r in p.get("claimed_checks", []) if r == "狼人"]
+            gs = [t for t, r in p.get("claimed_checks", []) if r == "好人"]
+            lines.append(
+                f"{p['seat']}號自稱預言家，但已公開確認是狼 → 他是假預言家。他報的查殺 {ks} 很可能是被冤枉的好人，他報的金水 {gs} 不可信；"
+                "與他對跳的預言家宣稱者較可能是真預言家，真預言家報的查殺就是真狼，應該投他（騎士也可以決鬥他）。")
+    for p in players:
+        if p.get("confessed"):
+            lines.append(f"{p['seat']}號公開承認自己是狼人 → 他就是狼，直接投他，不要當成「帶風向」。")
+    seers_claimed = claims.get("預言家", [])
+    for sc in seers_claimed:
+        if sc in night_dead and len(seers_claimed) >= 2:
+            others = [x for x in seers_claimed if x != sc]
+            lines.append(f"{sc}號自稱預言家，卻在夜裡被殺（狼人不會刀自己人）→ 他很可能是真預言家，"
+                         f"與他對跳的 {others} 很可能是悍跳的狼人，他們報的金水也要打折扣。")
+    for p in players:
+        if p.get("claimed_role") == "預言家" and p.get("claimed_checks"):
+            det = "、".join(f"{t}號是{r}" for t, r in p["claimed_checks"])
+            lines.append(f"{p['seat']}號自稱預言家（{'存活' if p['alive'] else '已出局'}），他報驗：{det}。")
+    if len(claims.get("預言家", [])) == 1:
+        lines.append("目前只有 1 位預言家跳出來、沒有人對跳：好人應該相信他，不投他報的金水、也不投他本人。")
+    lines.append(f"公開資訊上，場上狼人最多還剩 {3 - len(wolves_known)} 隻；不能斷定「只剩幾隻狼」，要用「最多／可能」表達。")
+    if len(claims.get("預言家", [])) >= 2:
+        lines.append(f"預言家只有 1 位，自稱預言家的 {claims['預言家']} 之中至多 1 人是真的，其餘必定是悍跳的狼人。")
+    for role in ("女巫", "獵人", "騎士"):
+        if len(claims.get(role, [])) >= 2:
+            lines.append(f"{role}只有 1 位，自稱{role}的 {claims[role]} 之中至多 1 人是真的。")
+    lines.append("請在發言或決策時做一句陣營推演（例如：還有幾隻狼、可能藏在哪些人裡、誰的行為最像狼），不要只重述票數。")
+    return "\n".join(lines)
+
+
 def trim_speech(text: str, max_chars: int) -> str:
     """發言過長時，在句子結尾處截斷。"""
     text = re.sub(r"\s+", " ", text).strip()
@@ -214,6 +296,7 @@ def generate_ai_speech(
         contradictions_text=contradictions_text,
         votes_text=votes_text,
         claim_status=claim_status,
+        role_analysis=role_analysis_text(state),
         pressure_text=pressure_text,
         unspoken_text=unspoken_text,
         recent_speeches=recent_speeches or "你是第一位發言（還沒有任何人發言）",
@@ -270,6 +353,7 @@ def decide_ai_action(
         public_digest=state.get("public_digest") or "尚無摘要",
         recent_speeches=recent_speeches or "無",
         extra_context=extra_context or "無",
+        role_analysis=role_analysis_text(state),
     )
     raw = call_chat_completion(prompt, model=model, temperature=min(temperature, 0.5))
     parsed = extract_json(raw) or {}
